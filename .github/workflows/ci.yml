@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      # 1. Install uv
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+          
+      # 2. Setup Python environment
+      - name: Set up Python
+        run: uv python install 3.10
+        
+      # 3. Install your package and dev dependencies
+      - name: Install project
+        run: uv sync --all-extras --dev
+        
+      # 4. Run Ruff (Linting & Formatting)
+      - name: Run Ruff
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          
+      # 5. Run Pytest (Unit & Integration tests)
+      - name: Run Tests
+        run: uv run pytest

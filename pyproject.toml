@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "prompit"
+version = "0.1.0"
+description = "Prompit – promptify repositories and files for LLMs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Bruno de Oliveira", email = "brunocabeludo321@gmail.com" }
+]
+keywords = ["cli", "prompt", "llm", "code ingestion"]
+dependencies = [
+  "pathspec",
+  "typer",
+  "rich",
+]
+
+[project.urls]
+Homepage = "https://github.com/ob1-s/prompit"
+Repository = "https://github.com/ob1-s/prompit"
+
+[project.scripts]
+prompit = "prompit.cli:main"
+
+[dependency-groups]
+dev = [
+  "ruff",
+  "pytest",
+  "pre-commit>=4.5.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
