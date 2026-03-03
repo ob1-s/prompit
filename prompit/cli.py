@@ -118,8 +118,8 @@ def handle_output(
 
 @app.command()
 def cli_main(
-    paths: Optional[List[str]] = typer.Argument(
-        None, help="Directory or specific files to analyze"
+    path: Optional[str] = typer.Argument(
+        None, help="Directory or specific file to analyze (default: .)"
     ),
     ignore: Optional[List[str]] = typer.Option(
         None, "-i", "--ignore", help="Patterns to ignore (e.g., -i '*.md')"
@@ -199,7 +199,7 @@ def cli_main(
             typer.secho(f"No prompit command found in {from_dump}", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
 
-    target_paths = paths if paths else ["."]
+    target_path = path if path else "."
 
     # Construct a clean base command stripping out TUI and context load flags
     clean_args = []
@@ -228,86 +228,75 @@ def cli_main(
     if output:
         try:
             out_file_path = Path(output).resolve()
-            # File is intentionally not opened until after TUI confirmation
         except Exception as e:
-            typer.secho(f"Error opening output file: {e}", fg=typer.colors.RED, err=True)
+            typer.secho(f"Error resolving output file: {e}", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
 
     try:
-        for path in target_paths:
-            try:
-                manager = module.FileManager(
-                    directory=path,
-                    exclude_patterns=exclude_patterns,
-                    add_patterns=add_patterns,
-                    no_default_excludes=no_default_excludes,
-                    out_file_path=out_file_path,
-                )
-            except FileNotFoundError as e:
-                typer.secho(f"Error: {e}", fg=typer.colors.RED, err=True)
-                continue
+        manager = module.FileManager(
+            directory=target_path,
+            exclude_patterns=exclude_patterns,
+            add_patterns=add_patterns,
+            no_default_excludes=no_default_excludes,
+            out_file_path=out_file_path,
+        )
+    except FileNotFoundError as e:
+        typer.secho(f"Error: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
 
-            if interactive:
-                from .interactive import run_tui
+    if interactive:
+        from .interactive import run_tui
 
-                pre_selected_files = manager.list_files()
+        pre_selected_files = manager.list_files()
 
-                # Unbounded manager captures the whole tree bypassing standard -i/-a flags
-                full_manager = module.FileManager(
-                    directory=path,
-                    exclude_patterns=[],  # clear user ignores
-                    add_patterns=[],  # clear user adds
-                    no_default_excludes=no_default_excludes,
-                    out_file_path=out_file_path,
-                )
+        # Unbounded manager captures the whole tree bypassing standard -i/-a flags
+        full_manager = module.FileManager(
+            directory=target_path,
+            exclude_patterns=[],  # clear user ignores
+            add_patterns=[],  # clear user adds
+            no_default_excludes=no_default_excludes,
+            out_file_path=out_file_path,
+        )
 
-                all_files_set = set(full_manager.list_files()) | set(pre_selected_files)
-                all_files = sorted(list(all_files_set))
+        all_files_set = set(full_manager.list_files()) | set(pre_selected_files)
+        all_files = sorted(list(all_files_set))
 
-                tui_result = run_tui(
-                    all_files,
-                    manager.directory,
-                    pre_selected_files=set(pre_selected_files),
-                    base_command=base_command_str,
-                )
+        tui_result = run_tui(
+            all_files,
+            manager.directory,
+            pre_selected_files=set(pre_selected_files),
+            base_command=base_command_str,
+        )
 
-                if tui_result is None:
-                    # User cancelled
-                    raise typer.Exit()
+        if tui_result is None:
+            # User cancelled
+            raise typer.Exit()
 
-                selected_files, command_str = tui_result
+        selected_files, command_str = tui_result
 
-                manager = module.FileManager(
-                    directory=path,
-                    exclude_patterns=exclude_patterns,
-                    add_patterns=add_patterns,
-                    no_default_excludes=no_default_excludes,
-                    out_file_path=out_file_path,
-                    explicit_files=selected_files,
-                )
+        manager = module.FileManager(
+            directory=target_path,
+            exclude_patterns=exclude_patterns,
+            add_patterns=add_patterns,
+            no_default_excludes=no_default_excludes,
+            out_file_path=out_file_path,
+            explicit_files=selected_files,
+        )
 
-            # Lazy-open the output file only after interactive prompts succeed
-            if output and out_file is None:
-                out_file = open(output, "w", encoding="utf-8")
+    try:
+        if output:
+            out_file = open(output, "w", encoding="utf-8")
 
-            # Separate output cleanly if multiple paths are provided
-            if len(target_paths) > 1:
-                header = f"\n=== Analyzing: {path} ===\n"
-                if out_file:
-                    out_file.write(header)
-                else:
-                    typer.secho(header, fg=typer.colors.CYAN)
+        print_tree_to_stdout = not out_file and sys.stdout.isatty()
 
-            print_tree_to_stdout = not out_file and sys.stdout.isatty()
-
-            handle_output(
-                manager=manager,
-                out_file=out_file,
-                extensions=extensions,
-                list_files=list_files,
-                structure=structure,
-                print_tree_to_stdout=print_tree_to_stdout,
-            )
+        handle_output(
+            manager=manager,
+            out_file=out_file,
+            extensions=extensions,
+            list_files=list_files,
+            structure=structure,
+            print_tree_to_stdout=print_tree_to_stdout,
+        )
 
         if out_file:
             out_file.write(f"\n\n<!-- prompit: {command_str} -->")

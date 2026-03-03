@@ -29,7 +29,7 @@ Prompit walks your project, reads every text file, and outputs clean markdown wi
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `[PATHS]...` | | Directories or files to analyze (default: `.`) |
+| `[PATH]` | | Directory or file to analyze (default: `.`) |
 | `--ignore` | `-i` | Glob patterns to exclude (e.g. `-i '*.md' -i tests/`) |
 | `--add` | `-a` | Force-include files even if gitignored (e.g. `-a .env`) |
 | `--output` | `-o` | Write to file instead of stdout (the output file is automatically excluded from the dump) |
@@ -56,10 +56,8 @@ prompit -l
 # Interactively pick files to dump to context.md
 prompit -t -o context.md
 
-# Multiple targets
-prompit src/ docs/
 
-# Re-run prompit list using exactly the same configuration from a previous dump
+# Re-run prompit using exactly the same configuration from a previous dump
 prompit --from-dump context.md -l
 ```
 
