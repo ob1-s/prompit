@@ -34,9 +34,10 @@ Prompit walks your project, reads every text file, and outputs clean markdown wi
 | `--add` | `-a` | Force-include files even if gitignored (e.g. `-a .env`) |
 | `--output` | `-o` | Write to file instead of stdout (the output file is automatically excluded from the dump) |
 | `--list` | `-l` | List matched files as a tree (no content) |
+| `--interactive` | `-t`, `--tui` | Open an interactive tree to manually toggle files before dumping |
 | `--structure` | `-s` | Append directory tree to the output |
 | `--extensions` | `-e` | Show file extension breakdown |
-| `--from-dump` | | Recover the original command from an output file |
+| `--from-dump` | | Re-run prompit using the exact filters from a previous dump file. Incremental to additional flags. |
 | `--no-default-excludes` | | Include `.git/`, `node_modules/`, etc. |
 | `--version` | `-v` | Print version |
 
@@ -52,11 +53,14 @@ prompit -a .env -o context.md
 # See what files would be included
 prompit -l
 
+# Interactively pick files to dump to context.md
+prompit -t -o context.md
+
 # Multiple targets
 prompit src/ docs/
 
-# Recover the command that generated a file
-prompit --from-dump context.md
+# Re-run prompit list using exactly the same configuration from a previous dump
+prompit --from-dump context.md -l
 ```
 
 ## Python API

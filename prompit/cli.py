@@ -133,6 +133,13 @@ def cli_main(
     list_files: bool = typer.Option(
         False, "-l", "--list", help="List all files matching the current patterns"
     ),
+    interactive: bool = typer.Option(
+        False,
+        "-t",
+        "--interactive",
+        "--tui",
+        help="Open an interactive tree to filter selected files",
+    ),
     structure: bool = typer.Option(
         False, "-s", "--structure", help="Include the directory structure in the output"
     ),
@@ -143,7 +150,7 @@ def cli_main(
         None, "-o", "--output", help="Write output to FILE instead of stdout"
     ),
     from_dump: Optional[str] = typer.Option(
-        None, "--from-dump", help="Read a dump file and print the prompit command"
+        None, "--from-dump", help="Re-run prompit using the exact filters from a previous dump file"
     ),
     show_version: bool = typer.Option(
         False,
@@ -154,19 +161,64 @@ def cli_main(
         help="Show installed version",
     ),
 ):
+    add_patterns = _resolve_patterns(add) if add else []
+    exclude_patterns = _resolve_patterns(ignore) if ignore else []
+
     if from_dump:
         command = extract_command_from_dump(from_dump)
         if command:
-            typer.echo(command)
+            try:
+                # Parse the previous command
+                split_cmd = shlex.split(command)
+
+                if split_cmd and split_cmd[0] == "prompit":
+                    split_cmd = split_cmd[1:]
+
+                i = 0
+                while i < len(split_cmd):
+                    token = split_cmd[i]
+                    if token in ("-i", "--ignore") and i + 1 < len(split_cmd):
+                        exclude_patterns.append(split_cmd[i + 1])
+                        i += 2
+                    elif token in ("-a", "--add") and i + 1 < len(split_cmd):
+                        add_patterns.append(split_cmd[i + 1])
+                        i += 2
+                    else:
+                        i += 1
+
+                # Resolve extracted patterns just like the CLI inputs
+                exclude_patterns = _resolve_patterns(exclude_patterns)
+                add_patterns = _resolve_patterns(add_patterns)
+
+                typer.secho(f"Loaded context from {from_dump}", fg=typer.colors.CYAN, err=True)
+            except Exception as e:
+                typer.secho(
+                    f"Could not parse command from dump: {e}", fg=typer.colors.YELLOW, err=True
+                )
         else:
             typer.secho(f"No prompit command found in {from_dump}", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
-        return
 
     target_paths = paths if paths else ["."]
 
-    add_patterns = _resolve_patterns(add) if add else []
-    exclude_patterns = _resolve_patterns(ignore) if ignore else []
+    # Construct a clean base command stripping out TUI and context load flags
+    clean_args = []
+    i = 1
+    while i < len(sys.argv):
+        val = sys.argv[i]
+        if val in ("-t", "--tui", "--interactive"):
+            i += 1
+        elif val in ("--from-dump",):
+            i += 2
+        elif val in ("-i", "--ignore", "-a", "--add"):
+            i += 2
+        else:
+            clean_args.append(val)
+            i += 1
+
+    base_command_str = "prompit " + shlex.join(clean_args)
+    if base_command_str == "prompit ":
+        base_command_str = "prompit"
 
     # Safe shell quoting for complex arguments like -i "folder name"
     command_str = "prompit " + shlex.join(sys.argv[1:])
@@ -176,7 +228,7 @@ def cli_main(
     if output:
         try:
             out_file_path = Path(output).resolve()
-            out_file = open(output, "w", encoding="utf-8")
+            # File is intentionally not opened until after TUI confirmation
         except Exception as e:
             typer.secho(f"Error opening output file: {e}", fg=typer.colors.RED, err=True)
             raise typer.Exit(1)
@@ -194,6 +246,49 @@ def cli_main(
             except FileNotFoundError as e:
                 typer.secho(f"Error: {e}", fg=typer.colors.RED, err=True)
                 continue
+
+            if interactive:
+                from .interactive import run_tui
+
+                pre_selected_files = manager.list_files()
+
+                # Unbounded manager captures the whole tree bypassing standard -i/-a flags
+                full_manager = module.FileManager(
+                    directory=path,
+                    exclude_patterns=[],  # clear user ignores
+                    add_patterns=[],  # clear user adds
+                    no_default_excludes=no_default_excludes,
+                    out_file_path=out_file_path,
+                )
+
+                all_files_set = set(full_manager.list_files()) | set(pre_selected_files)
+                all_files = sorted(list(all_files_set))
+
+                tui_result = run_tui(
+                    all_files,
+                    manager.directory,
+                    pre_selected_files=set(pre_selected_files),
+                    base_command=base_command_str,
+                )
+
+                if tui_result is None:
+                    # User cancelled
+                    raise typer.Exit()
+
+                selected_files, command_str = tui_result
+
+                manager = module.FileManager(
+                    directory=path,
+                    exclude_patterns=exclude_patterns,
+                    add_patterns=add_patterns,
+                    no_default_excludes=no_default_excludes,
+                    out_file_path=out_file_path,
+                    explicit_files=selected_files,
+                )
+
+            # Lazy-open the output file only after interactive prompts succeed
+            if output and out_file is None:
+                out_file = open(output, "w", encoding="utf-8")
 
             # Separate output cleanly if multiple paths are provided
             if len(target_paths) > 1:

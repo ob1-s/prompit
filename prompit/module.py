@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
-from typing import List, Optional, Dict, Union, Any, Iterator
+from typing import Any, Dict, Iterator, List, Optional, Union
+from .utils import MAX_FILE_BYTES, format_bytes
 import subprocess
 import hashlib
 import os
@@ -17,7 +18,7 @@ def is_binary_file(file_path) -> bool:
 
 def _pattern_can_match_inside(pattern: str, dir_rel_path: str) -> bool:
     """
-    Checks if a gitwildmatch pattern could potentially match files inside an ignored directory.
+    Checks if a gitignore pattern could potentially match files inside an ignored directory.
     This prevents pruning directories that house specifically added (--add) files.
     """
     p = pattern.strip()
@@ -99,6 +100,7 @@ class FileManager:
         add_patterns: Optional[List[str]] = None,
         no_default_excludes: bool = False,
         out_file_path: Optional[Path] = None,
+        explicit_files: Optional[List[Path]] = None,
     ):
         target = Path(directory).resolve()
         if not target.exists():
@@ -117,8 +119,9 @@ class FileManager:
         self.add_patterns = add_patterns or []
         self.no_default_excludes = no_default_excludes
         self.out_file_path = out_file_path
+        self.explicit_files = explicit_files
         self.gitignore_spec = self._get_gitignore_spec()
-        self.max_file_bytes: int = 1_000_000  # 1MB
+        self.max_file_bytes: int = MAX_FILE_BYTES
 
     def _get_gitignore_spec(self) -> PathSpec:
         gitignore_lines = []
@@ -146,9 +149,12 @@ class FileManager:
             if line not in unique_lines:
                 unique_lines.append(line)
 
-        return PathSpec.from_lines("gitwildmatch", unique_lines)
+        return PathSpec.from_lines("gitignore", unique_lines)
 
     def list_files(self) -> List[Path]:
+        if self.explicit_files is not None:
+            return self.explicit_files
+
         if self.is_file_target:
             return [self.target_file] if not is_binary_file(self.target_file) else []
 
@@ -170,15 +176,15 @@ class FileManager:
         all_exclude_patterns = default_excludes + self.exclude_patterns
 
         include_spec = (
-            PathSpec.from_lines("gitwildmatch", self.include_patterns)
+            PathSpec.from_lines("gitignore", self.include_patterns)
             if self.include_patterns
             else None
         )
 
-        exclude_spec = PathSpec.from_lines("gitwildmatch", all_exclude_patterns)
+        exclude_spec = PathSpec.from_lines("gitignore", all_exclude_patterns)
 
         add_spec = (
-            PathSpec.from_lines("gitwildmatch", self.add_patterns) if self.add_patterns else None
+            PathSpec.from_lines("gitignore", self.add_patterns) if self.add_patterns else None
         )
 
         matching_files: List[str] = []
@@ -380,7 +386,7 @@ class FileManager:
             data = raw_content.decode("utf-8", errors="replace")
 
             if is_truncated:
-                data += f"\n\n... [TRUNCATED BECAUSE OF SIZE LIMIT ({max_bytes} bytes)] ..."
+                data += f"\n\n... [TRUNCATED BECAUSE OF SIZE LIMIT ({format_bytes(max_bytes)})] ..."
 
             # Get suffix via string ops — match Path.suffix behavior
             basename = rel_path_str.rsplit("/", 1)[-1]
