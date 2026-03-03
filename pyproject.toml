@@ -17,6 +17,7 @@ dependencies = [
   "pathspec",
   "typer",
   "rich",
+  "windows-curses; sys_platform == 'win32'"
 ]
 
 [project.urls]
