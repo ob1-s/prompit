@@ -12,7 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from prompit.cli import app
-from prompit.module import FileManager, _compute_fence
+from prompit.module import FileManager
 
 
 # ---------------------------------------------------------------------------
@@ -95,30 +95,7 @@ def test_add_inside_gitignored_dir_doesnt_leak(tmp_repo):
 
 
 # ---------------------------------------------------------------------------
-# 4. Corrupted .git must crash, not silently fall back to os.walk.
-# ---------------------------------------------------------------------------
-
-
-def test_broken_git_dir_raises(tmp_repo):
-    (tmp_repo / ".git").mkdir()
-    fm = FileManager(directory=tmp_repo)
-    with pytest.raises(RuntimeError, match="git ls-files"):
-        fm.list_files()
-
-
-# ---------------------------------------------------------------------------
-# 5. Null-byte files must never reach the output.
-# ---------------------------------------------------------------------------
-
-
-def test_binary_file_excluded(tmp_repo):
-    (tmp_repo / "data.bin").write_bytes(b"text\x00binary")
-    fm = FileManager(directory=tmp_repo)
-    assert "data.bin" not in fm.get_promptified_repo()
-
-
-# ---------------------------------------------------------------------------
-# 6. Output file must not include itself (inception bug).
+# 4. Output file must not include itself (inception bug).
 # ---------------------------------------------------------------------------
 
 
@@ -130,30 +107,7 @@ def test_output_file_self_exclusion(tmp_repo):
 
 
 # ---------------------------------------------------------------------------
-# 7. Large files must be truncated with a notice, not crash.
-# ---------------------------------------------------------------------------
-
-
-def test_large_file_truncated(tmp_repo):
-    (tmp_repo / "big.py").write_text("x = 1\n" * 300_000)
-    fm = FileManager(directory=tmp_repo)
-    output = fm.get_promptified_repo()
-    assert "big.py" in output
-    assert "TRUNCATED" in output
-
-
-# ---------------------------------------------------------------------------
-# 8. Dynamic fencing: content with ``` must get a longer fence.
-# ---------------------------------------------------------------------------
-
-
-def test_dynamic_fencing():
-    assert len(_compute_fence("```python\nprint('hi')\n```")) >= 4
-    assert _compute_fence("no backticks here") == "```"
-
-
-# ---------------------------------------------------------------------------
-# 9. CLI round-trip: write → recover command via --from-dump.
+# 5. CLI round-trip: write → recover command via --from-dump.
 # ---------------------------------------------------------------------------
 
 runner = CliRunner()

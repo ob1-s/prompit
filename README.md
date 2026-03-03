@@ -32,7 +32,7 @@ Prompit walks your project, reads every text file, and outputs clean markdown wi
 | `[PATHS]...` | | Directories or files to analyze (default: `.`) |
 | `--ignore` | `-i` | Glob patterns to exclude (e.g. `-i '*.md' -i tests/`) |
 | `--add` | `-a` | Force-include files even if gitignored (e.g. `-a .env`) |
-| `--output` | `-o` | Write to file instead of stdout |
+| `--output` | `-o` | Write to file instead of stdout (the output file is automatically excluded from the dump) |
 | `--list` | `-l` | List matched files as a tree (no content) |
 | `--structure` | `-s` | Append directory tree to the output |
 | `--extensions` | `-e` | Show file extension breakdown |

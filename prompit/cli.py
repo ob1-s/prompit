@@ -6,10 +6,9 @@ from pathlib import Path
 from typing import List, Optional
 from importlib.metadata import version
 import typer
-from rich import print as rprint
-from rich.tree import Tree
 
 from . import module
+
 
 app = typer.Typer(
     add_completion=False,
@@ -49,6 +48,9 @@ def extract_command_from_dump(filepath: str) -> Optional[str]:
 
 def print_rich_tree(struct_dict: dict, root_name: str = "Project Structure"):
     """Render a beautiful terminal tree using Rich."""
+    from rich import print as rprint
+    from rich.tree import Tree
+
     tree = Tree(f"[bold blue]{root_name}[/bold blue]")
 
     def build(node_dict, parent_tree):

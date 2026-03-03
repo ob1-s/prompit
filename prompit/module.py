@@ -6,8 +6,10 @@ import hashlib
 import os
 from pathspec import PathSpec
 
+_BACKTICK_RE = re.compile(r"(`{3,})")
 
-def is_binary_file(file_path: Path) -> bool:
+
+def is_binary_file(file_path) -> bool:
     with open(file_path, "rb") as f:
         chunk = f.read(8192)
     return b"\x00" in chunk
@@ -62,7 +64,9 @@ def _any_add_pattern_matches_inside(add_patterns: List[str], dir_rel_path: str) 
 
 def _compute_fence(data: str) -> str:
     """Return the shortest backtick fence that won't collide with the file content."""
-    backtick_matches = re.findall(r"(`{3,})", data)
+    if "```" not in data:
+        return "```"
+    backtick_matches = _BACKTICK_RE.findall(data)
     if backtick_matches:
         longest = max(len(m) for m in backtick_matches)
         return "`" * (longest + 1)
@@ -142,7 +146,7 @@ class FileManager:
             if line not in unique_lines:
                 unique_lines.append(line)
 
-        return PathSpec.from_lines("gitignore", unique_lines)
+        return PathSpec.from_lines("gitwildmatch", unique_lines)
 
     def list_files(self) -> List[Path]:
         if self.is_file_target:
@@ -166,29 +170,35 @@ class FileManager:
         all_exclude_patterns = default_excludes + self.exclude_patterns
 
         include_spec = (
-            PathSpec.from_lines("gitignore", self.include_patterns)
+            PathSpec.from_lines("gitwildmatch", self.include_patterns)
             if self.include_patterns
             else None
         )
 
-        exclude_spec = PathSpec.from_lines("gitignore", all_exclude_patterns)
+        exclude_spec = PathSpec.from_lines("gitwildmatch", all_exclude_patterns)
 
         add_spec = (
-            PathSpec.from_lines("gitignore", self.add_patterns) if self.add_patterns else None
+            PathSpec.from_lines("gitwildmatch", self.add_patterns) if self.add_patterns else None
         )
 
-        matching_files: List[Path] = []
-        added_files: List[Path] = []
+        matching_files: List[str] = []
+        added_files: List[str] = []
+
+        # Pre-compute directory prefix for fast relative path computation via string ops
+        dir_str = str(self.directory)
+        dir_prefix = dir_str + os.sep if not dir_str.endswith(os.sep) else dir_str
+        dir_prefix_len = len(dir_prefix)
+        out_file_str = str(self.out_file_path) if self.out_file_path else None
 
         git_dir = self.directory / ".git"
         git_candidates: Optional[List[str]] = None
-        if git_dir.exists() and include_spec is None and add_spec is None:
+        if git_dir.exists() and include_spec is None:
             try:
                 result = subprocess.run(
                     [
                         "git",
                         "-C",
-                        str(self.directory),
+                        dir_str,
                         "ls-files",
                         "-c",
                         "-o",
@@ -203,8 +213,6 @@ class FileManager:
                     p for p in result.stdout.decode("utf-8", errors="ignore").split("\x00") if p
                 ]
             except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-                # .git exists but git failed — don't silently fall back to os.walk
-                # because os.walk won't interpret .gitignore the same way git does.
                 raise RuntimeError(
                     f"Git directory exists at {git_dir} but `git ls-files` failed. "
                     f"Ensure git is installed and the repository is not corrupted.\n"
@@ -224,29 +232,50 @@ class FileManager:
                 if include_spec and not include_spec.match_file(rel_norm):
                     return
 
-            full_path = self.directory / rel_path_str
+            full_path_str = os.path.join(dir_str, rel_path_str)
 
-            if self.out_file_path and full_path.resolve() == self.out_file_path:
+            if out_file_str and os.path.realpath(full_path_str) == out_file_str:
                 return
 
-            if is_binary_file(full_path):
+            if is_binary_file(full_path_str):
                 return
 
             if is_added:
-                added_files.append(full_path)
+                added_files.append(full_path_str)
             else:
-                matching_files.append(full_path)
+                matching_files.append(full_path_str)
 
         if git_candidates is not None:
             for rel in git_candidates:
                 consider(rel)
+
+            # Secondary targeted pass: If --add is used, we must fetch those specific files
+            # bypassing standard gitignore, without leaking other ignored directories.
+            if add_spec:
+                for root, dirs, files in os.walk(self.directory, topdown=True):
+                    rel_root_str = (
+                        root[dir_prefix_len:].replace(os.sep, "/")
+                        if len(root) > len(dir_str)
+                        else ""
+                    )
+
+                    for d in reversed(dirs):
+                        dir_rel_path = (rel_root_str + "/" + d + "/") if rel_root_str else (d + "/")
+                        if not _any_add_pattern_matches_inside(self.add_patterns, dir_rel_path):
+                            dirs.remove(d)
+
+                    for f in files:
+                        rel_path = (rel_root_str + "/" + f) if rel_root_str else f
+                        if add_spec.match_file(rel_path):
+                            consider(rel_path)
         else:
             for root, dirs, files in os.walk(self.directory, topdown=True):
-                root_path = Path(root)
-                rel_root = root_path.relative_to(self.directory)
+                rel_root_str = (
+                    root[dir_prefix_len:].replace(os.sep, "/") if len(root) > len(dir_str) else ""
+                )
 
                 for d in reversed(dirs):
-                    dir_rel_path = (rel_root / d).as_posix() + "/"
+                    dir_rel_path = (rel_root_str + "/" + d + "/") if rel_root_str else (d + "/")
 
                     is_added = add_spec and add_spec.match_file(dir_rel_path)
                     if not is_added:
@@ -262,11 +291,11 @@ class FileManager:
                                 dirs.remove(d)
 
                 for f in files:
-                    rel_path = (rel_root / f).as_posix()
+                    rel_path = (rel_root_str + "/" + f) if rel_root_str else f
                     consider(rel_path)
 
         all_files = set(matching_files) | set(added_files)
-        return sorted(all_files)
+        return sorted(Path(f) for f in all_files)
 
     def _build_tree(self, filepaths: List[Path]) -> Dict[str, Any]:
         """Convert a list of relative paths into a nested dictionary tree."""
@@ -315,39 +344,50 @@ class FileManager:
         title = (
             f"File {self.target_file.name}"
             if self.is_file_target
-            else f"Whole codebase for {self.directory.name}"
+            else f"Whole codebase for `{self.directory.name}`"
         )
         yield f"# {title}\n\n"
 
-        content_hashes: Dict[str, Path] = {}
+        content_hashes: Dict[str, str] = {}  # hash -> rel_path string
+        max_bytes = self.max_file_bytes
+
+        # Pre-compute directory prefix for fast relative path via string slicing
+        dir_str = str(self.directory)
+        dir_prefix = dir_str + os.sep if not dir_str.endswith(os.sep) else dir_str
+        dir_prefix_len = len(dir_prefix)
 
         for file_path in files:
-            rel_path = file_path.relative_to(self.directory)
+            # Fast relative path via string slicing instead of Path.relative_to()
+            file_str = str(file_path)
+            rel_path_str = file_str[dir_prefix_len:]
 
-            with open(file_path, "rb") as f:
-                raw_content = f.read(self.max_file_bytes)
+            with open(file_str, "rb") as f:
+                raw_content = f.read(max_bytes)
                 is_truncated = f.read(1) != b""
 
+            # Skip binary files (null byte check)
             if b"\x00" in raw_content:
                 continue
 
             file_hash = hashlib.sha256(raw_content).hexdigest()
 
             if file_hash in content_hashes and raw_content:
-                original_path = content_hashes[file_hash].relative_to(self.directory)
-                yield _format_duplicate_block(str(rel_path), str(original_path))
+                yield _format_duplicate_block(rel_path_str, content_hashes[file_hash])
                 continue
 
-            content_hashes[file_hash] = file_path
+            content_hashes[file_hash] = rel_path_str
 
             data = raw_content.decode("utf-8", errors="replace")
 
             if is_truncated:
-                data += (
-                    f"\n\n... [TRUNCATED BECAUSE OF SIZE LIMIT ({self.max_file_bytes} bytes)] ..."
-                )
+                data += f"\n\n... [TRUNCATED BECAUSE OF SIZE LIMIT ({max_bytes} bytes)] ..."
 
-            yield _format_file_block(str(rel_path), data, file_path.suffix)
+            # Get suffix via string ops — match Path.suffix behavior
+            basename = rel_path_str.rsplit("/", 1)[-1]
+            dot_idx = basename.rfind(".")
+            suffix = basename[dot_idx:] if dot_idx > 0 else ""
+
+            yield _format_file_block(rel_path_str, data, suffix)
 
         if show_structure and not self.is_file_target:
             rels = [p.relative_to(self.directory) for p in files]
