@@ -201,13 +201,13 @@ class TreeApp:
 
         # Check global uncheck states first
         if total_checked == 0 and total_unchecked > 0:
-            cmd_parts.append('-i "."')
+            cmd_parts.append('-i "*"')
             return " ".join(cmd_parts)
 
         elif total_unchecked >= 4 * total_checked and total_checked > 0:
             # Overwhelmingly unchecked (>80%) -> Inverse Global Strategy
             # Ignore everything, then explicitly add what is checked
-            cmd_parts.append('-i "."')
+            cmd_parts.append('-i "*"')
 
             def traverse_for_adds(n_list, current_path: Path):
                 for n in n_list:
