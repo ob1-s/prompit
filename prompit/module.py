@@ -11,9 +11,13 @@ _BACKTICK_RE = re.compile(r"(`{3,})")
 
 
 def is_binary_file(file_path) -> bool:
-    with open(file_path, "rb") as f:
-        chunk = f.read(8192)
-    return b"\x00" in chunk
+    try:
+        with open(file_path, "rb") as f:
+            chunk = f.read(8192)
+        return b"\x00" in chunk
+    except Exception:
+        # If we can't read it (permissions, dead symlink, etc), skip it
+        return True
 
 
 def _pattern_can_match_inside(pattern: str, dir_rel_path: str) -> bool:
@@ -239,6 +243,9 @@ class FileManager:
                     return
 
             full_path_str = os.path.join(dir_str, rel_path_str)
+
+            if not os.path.isfile(full_path_str):
+                return
 
             if out_file_str and os.path.realpath(full_path_str) == out_file_str:
                 return
